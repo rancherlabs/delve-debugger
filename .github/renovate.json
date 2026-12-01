@@ -1,8 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "github>rancher/renovate-config#release"
+    "github>rancher/renovate-config//default#release"
   ],
+  "semanticCommits": "enabled",
   "baseBranchPatterns": [
     "master"
   ],
@@ -33,9 +34,9 @@
       "groupName": "sle-base-image"
     },
     {
-      "description": "Group Go version updates across all Dockerfiles",
+      "description": "Group Go version updates across all Dockerfiles; e2e validates SLE availability",
       "matchDepNames": [
-        "golang-sle"
+        "go"
       ],
       "groupName": "go-version",
       "prBodyNotes": [
@@ -50,23 +51,30 @@
       "prBodyNotes": [
         "**Go compatibility**: Delve's supported Go range must include the SLE-packaged Go version; e2e CI validates the pair when automerging."
       ]
+    },
+    {
+      "description": "Ship Go toolchain updates immediately: Go minors routinely carry security fixes",
+      "matchDepNames": [
+        "go"
+      ],
+      "matchDatasources": [
+        "golang-version",
+        "docker"
+      ],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Ship vulnerability fixes immediately: no release-age soak",
+      "matchJsonata": [
+        "$exists(vulnerabilityFixVersion) or $exists(isVulnerabilityAlert)"
+      ],
+      "minimumReleaseAge": null
     }
   ],
+  "vulnerabilityAlerts": {
+    "minimumReleaseAge": null
+  },
   "customManagers": [
-    {
-      "customType": "regex",
-      "description": "Track Go version ARG in all Dockerfiles (SLE availability is enforced by e2e CI: the build fails if zypper cannot install the version)",
-      "managerFilePatterns": [
-        "/(^|/)Dockerfile$/"
-      ],
-      "matchStrings": [
-        "ARG GO_VERSION=(?<currentValue>\\d+\\.\\d+)\\n"
-      ],
-      "depNameTemplate": "golang-sle",
-      "packageNameTemplate": "golang",
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker"
-    },
     {
       "customType": "regex",
       "description": "Track Delve version ARG in Dockerfile",
