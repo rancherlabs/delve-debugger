@@ -46,3 +46,4 @@ GitHub Actions (`.github/workflows/release.yml`): on tag push, builds and pushes
 
 - Bash scripts use `set -e` and positional arguments with `${VAR:-default}` defaults.
 - Version bumps happen in `package/Dockerfile` only; the Makefile reads them from there.
+- Commit messages follow the Conventional Commits format, e.g. `feat: add X` or `fix(scope): correct Y`; commitlint in CI enforces this for PR commits and titles.
