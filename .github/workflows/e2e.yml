@@ -2,6 +2,7 @@ name: End-to-end tests
 on:
   pull_request:
     branches: [master]
+    types: [opened, reopened, synchronize, edited]
   push:
     branches: [master]
   workflow_dispatch:
@@ -30,3 +31,29 @@ jobs:
         run: curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | TAG=v5.9.0 bash
       - name: Run k3d e2e test
         run: make test-e2e-k3d
+
+  commitlint:
+    name: Commitlint
+    runs-on: ubuntu-slim
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    env:
+      # renovate: datasource=npm depName=@commitlint/cli
+      COMMITLINT_VERSION: 21.3.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install commitlint
+        run: npm install --no-save @commitlint/cli@$COMMITLINT_VERSION @commitlint/config-conventional@$COMMITLINT_VERSION
+      - name: Validate PR commits with commitlint
+        env:
+          FROM: ${{ github.event.pull_request.base.sha }}
+          TO: ${{ github.event.pull_request.head.sha }}
+        run: npx commitlint --from "$FROM" --to "$TO" --verbose
+      - name: Validate PR title with commitlint
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$TITLE" | npx commitlint --verbose
