@@ -3,6 +3,13 @@ on:
   push:
     tags:
       - '*'
+  # custom: git-cliff cuts releases by publishing the 'unreleased' draft;
+  # publishing creates the tag, so listen on the release event too.
+  release:
+    types: [published]
+concurrency:
+  group: image-${{ github.ref_name }}
+  cancel-in-progress: true
 permissions:
   contents: read
   packages: write

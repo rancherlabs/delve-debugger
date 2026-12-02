@@ -1,0 +1,55 @@
+name: Release notes
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master  # custom: repo default branch is master
+
+permissions: {}
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: true
+
+jobs:
+  update_release_draft:
+    runs-on: ubuntu-slim
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # git-cliff walks the full history
+      - name: Compute the unreleased notes
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        id: git-cliff
+        with:
+          config: cliff.toml
+          version: v2.14.2  # pinned git-cliff release
+          # custom: no --bump; the release version follows the bundled Delve
+          # version and is chosen by the maintainer at publish time.
+          args: --unreleased --strip all
+        env:
+          GITHUB_REPO: ${{ github.repository }}  # enables the GitHub integration
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # authenticates PR-title lookups
+          OUTPUT: RELEASE_NOTES.md
+      - name: Refresh the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -s RELEASE_NOTES.md ]; then
+            echo "No unreleased commits; draft unchanged"
+            exit 0
+          fi
+          # The draft is machine-owned: stale drafts are replaced on every push.
+          gh release list --json tagName,isDraft --jq \
+            '.[] | select(.isDraft) | .tagName' \
+            | xargs -r -n1 gh release delete --yes
+          # custom: versions are Delve-tied and chosen by the maintainer, so the
+          # draft uses a fixed 'unreleased' tag instead of a computed version.
+          # Cut a release by publishing it with the final tag, e.g.
+          #   gh release edit unreleased --draft=false --tag 1.28.0-0 --title 1.28.0-0
+          gh release create unreleased --draft --target "$GITHUB_SHA" \
+            --title "Unreleased" --notes-file RELEASE_NOTES.md
