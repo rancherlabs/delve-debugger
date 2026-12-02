@@ -14,7 +14,9 @@ concurrency:
 
 jobs:
   update_release_draft:
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest  # custom: ubuntu-slim; the git-cliff-action step was
+    # replaced with a checksum-pinned binary download because orhun/*
+    # third-party actions are not on the org allowlist.
     permissions:
       contents: write
       pull-requests: read
@@ -22,19 +24,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # git-cliff walks the full history
+      - name: Install git-cliff
+        run: |
+          set -euo pipefail
+          taref="https://github.com/orhun/git-cliff/releases/download/v2.14.2/git-cliff-2.14.2-x86_64-unknown-linux-gnu.tar.gz"  # custom: since 2.14.2
+          expected="26d1f7c8ea2400f2ccb0b2e7f321635f600b583bf4cd1f7afaa5e8c24068ad1088a2504e0a4d9f4333d4bb20a80329327d9462634343ee3af91e1a7fbdc6f18a"  # git-cliff-2.14.2-x86_64-unknown-linux-gnu.tar.gz.sha512
+          curl -sLo git-cliff.tar.gz "$taref"
+          echo "$expected  git-cliff.tar.gz" | sha512sum --check --strict
+          tar xzf git-cliff.tar.gz
+          sudo mv git-cliff-2.14.2/git-cliff /usr/local/bin/
+          git-cliff --version
       - name: Compute the unreleased notes
-        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
-        id: git-cliff
-        with:
-          config: cliff.toml
-          version: v2.14.2  # pinned git-cliff release
-          # custom: no --bump; the release version follows the bundled Delve
-          # version and is chosen by the maintainer at publish time.
-          args: --unreleased --strip all
         env:
           GITHUB_REPO: ${{ github.repository }}  # enables the GitHub integration
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # authenticates PR-title lookups
-          OUTPUT: RELEASE_NOTES.md
+        run: |
+          set -o pipefail
+          # custom: no --bump; the release version follows the bundled Delve
+          # version and is chosen by the maintainer at publish time.
+          git-cliff --unreleased --strip all > RELEASE_NOTES.md
+          cat RELEASE_NOTES.md
       - name: Refresh the draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
