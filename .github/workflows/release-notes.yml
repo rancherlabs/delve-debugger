@@ -23,18 +23,10 @@ jobs:
         with:
           fetch-depth: 0  # git-cliff walks the full history
       - name: Compute the unreleased notes
-        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
-        id: git-cliff
-        with:
-          config: cliff.toml
-          version: v2.14.2  # pinned git-cliff release
-          # custom: no --bump; the release version follows the bundled Delve
-          # version and is chosen by the maintainer at publish time.
-          args: --unreleased --strip all
         env:
-          GITHUB_REPO: ${{ github.repository }}  # enables the GitHub integration
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # authenticates PR-title lookups
-          OUTPUT: RELEASE_NOTES.md
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release list --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName' || true
       - name: Refresh the draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
