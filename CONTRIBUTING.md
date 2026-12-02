@@ -34,7 +34,7 @@ There is no generated code (N/A).
 
 ## Commit conventions
 
-Commit messages follow the Conventional Commits format (`build:`, `chore:`, `feat:`, `fix:`, `test:`, …), matching the commit history and the commitlint configuration.
+Commit messages follow the Conventional Commits format (`build:`, `chore:`, `feat:`, `fix:`, `test:`, …), matching the commit history and the commitlint configuration. Pull request titles become release notes entries, so write them for users to read.
 
 ## Pull request process
 

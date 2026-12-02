@@ -1,0 +1,37 @@
+# git-cliff configuration — canon for release notes grouping.
+# Docs: https://git-cliff.org/docs/configuration
+# The workflow passes --strip all; the draft title carries the version.
+# PR titles are the primary input: the GitHub integration (enabled by the
+# workflow's GITHUB_REPO env) resolves each commit to its PR, so any merge
+# strategy produces correct notes. Commit-message parsers are the fallback
+# for PR-less commits, and carry classification when a non-conventional
+# title sits above conventional commits (merge or rebase merges).
+
+[changelog]
+body = """
+{% for group, commits in commits | group_by(attribute="group") %}\
+## {{ group | striptags | trim }}
+{% for commit in commits %}\
+- {{ commit.remote.pr_title | default(value=commit.message) | upper_first }}{% if commit.remote.pr_number %} (#{{ commit.remote.pr_number }}){% endif %}
+{% endfor %}
+{% endfor %}\
+"""
+
+[git]
+conventional_commits = true
+# Merge-commit repos carry unlinted branch messages; the parsers decide what
+# shows up, not this filter.
+filter_unconventional = false
+# Drop commits that no parser matches.
+filter_commits = true
+# The <!-- N --> prefixes order the sections; the template's striptags removes them.
+commit_parsers = [
+  { field = "commit.footers", message = "BREAKING CHANGE", group = "<!-- 0 -->⚠️ Breaking changes" },
+  { field = "remote.pr_title", message = "^\\w+(\\([^)]*\\))?!:", group = "<!-- 0 -->⚠️ Breaking changes" },
+  { message = "^\\w+(\\([^)]*\\))?!:", group = "<!-- 0 -->⚠️ Breaking changes" },
+  { field = "remote.pr_title", message = "^feat", group = "<!-- 1 -->🚀 Features" },
+  { message = "^feat", group = "<!-- 1 -->🚀 Features" },
+  { field = "remote.pr_title", message = "^fix", group = "<!-- 2 -->🐛 Bug Fixes" },
+  { message = "^fix", group = "<!-- 2 -->🐛 Bug Fixes" },
+  { message = ".*", group = "<!-- 3 -->🧰 Maintenance" },
+]
