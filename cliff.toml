@@ -12,7 +12,7 @@ body = """
 {% for group, commits in commits | group_by(attribute="group") %}\
 ## {{ group | striptags | trim }}
 {% for commit in commits %}\
-- {{ commit.remote.pr_title | default(value=commit.message) | upper_first }}{% if commit.remote.pr_number %} (#{{ commit.remote.pr_number }}){% endif %}
+- {{ commit.remote.pr_title | default(value=commit.message | split(pat="\n") | first) | trim | upper_first }}{% if commit.remote.pr_number %} (#{{ commit.remote.pr_number }}){% endif %}
 {% endfor %}
 {% endfor %}\
 """
