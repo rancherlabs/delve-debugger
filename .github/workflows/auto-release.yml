@@ -1,0 +1,155 @@
+name: Auto release
+
+# If the check fails, re-run it by dispatching this workflow: run the gates
+# again and, once green, tag + publish.
+on:
+  # custom: monthly, off-hour UTC
+  schedule:
+    - cron: "17 4 1 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# Serializes the whole run (census → tag → dispatch): two runs never
+# interleave the baseline recheck and tag creation.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  check_and_tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # create and push the release tag
+      actions: write   # dispatch the publisher workflow
+    env:
+      # renovate: datasource=github-releases depName=orhun/git-cliff
+      CLIFF_VERSION: v2.14.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # git-cliff walks the full history
+          fetch-tags: true
+      - name: Install git-cliff
+        run: |
+          set -euo pipefail
+          ver="${CLIFF_VERSION#v}"
+          name="git-cliff-${ver}-x86_64-unknown-linux-gnu.tar.gz"
+          base="https://github.com/orhun/git-cliff/releases/download/${CLIFF_VERSION}"
+          curl -sLo "$name" "$base/$name"
+          curl -sLo "$name.sha512" "$base/$name.sha512"
+          sha512sum --check --strict "$name.sha512"
+          tar xzf "$name"
+          sudo mv "git-cliff-${ver}/git-cliff" /usr/local/bin/
+          git-cliff --version
+      - name: Compute notes and version
+        id: prep
+        env:
+          GITHUB_REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git-cliff --unreleased --strip all > RELEASE_NOTES.md
+          if [ -s RELEASE_NOTES.md ]; then
+            echo "notes=nonempty" >> "$GITHUB_OUTPUT"
+          else
+            echo "notes=empty" >> "$GITHUB_OUTPUT"
+            echo "No unreleased commits since the last tag; nothing to release." \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # custom: version derivation from the repo's Delve-tied scheme —
+          # X.Y.Z from `ARG DLV_VERSION` in package/Dockerfile (the single
+          # source of truth), -N from the tag census: -0 when no tag with
+          # that Delve version exists, last N + 1 otherwise. Never --bump.
+          delve=$(grep '^ARG DLV_VERSION=' package/Dockerfile | cut -d'=' -f2)
+          last_n() {
+            git tag --list -- "${delve}-[0-9]*" --format='%(refname:short)' \
+              | sed "s/^${delve}-//" | grep -E '^[0-9]+$' | sort -n | tail -n1
+          }
+          n=$(last_n)
+          if [ -z "$n" ]; then n=0; else n=$((n + 1)); fi
+          version="${delve}-${n}"
+          if git rev-parse -q --verify "refs/tags/${version}" >/dev/null; then
+            echo "::error::${version} already exists despite empty census" >&2
+            exit 1
+          fi
+          echo "delve=${delve}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Release version: ${version}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Gate on required checks
+        if: steps.prep.outputs.notes == 'nonempty'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUIRED_CHECKS: "e2e-docker e2e-k3d" # custom: master's required status checks
+        run: |
+          set -euo pipefail
+          # Check identities and sources: every required context on *this
+          # exact commit* must have completed with success — not just the
+          # latest branch run being green, and not a skipped/pending one.
+          ok=1
+          for ctx in $REQUIRED_CHECKS; do
+            con=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+              --paginate --jq ".check_runs[] | select(.name == \"${ctx}\" and .app.slug == \"github-actions\") | .conclusion" \
+              | tail -n1)
+            if [ "$con" != "success" ]; then
+              echo "::error::required check ${ctx} at ${GITHUB_SHA}: ${con:-missing}" >&2
+              ok=0
+            fi
+          done
+          [ "$ok" = 1 ] || exit 1
+          echo "Required checks green at ${GITHUB_SHA Sha:0:7}." \
+            | sed "s/\${GITHUB_SHA Sha:0:7}/${GITHUB_SHA:0:7}/" >> "$GITHUB_STEP_SUMMARY"
+      - name: Recheck baseline and tag
+        id: tag
+        if: steps.prep.outputs.notes == 'nonempty'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Race insurance on top of the workflow-level serialization: if a
+          # tag landed since the census, stop rather than re-deriving — the
+          # notes for the candidate would have changed too. The next run
+          # (cron or manual) picks up from the new baseline.
+          git fetch --tags -f origin
+          if git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null; then
+            echo "Baseline moved: ${VERSION} was created since the census." \
+              >> "$GITHUB_STEP_SUMMARY"
+            echo "retagged=yes" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "retagged=no" >> "$GITHUB_OUTPUT"
+          # The tag is annotated and carries the notes: with the tag in
+          # place, notes are durable even if delivery is interrupted, so a
+          # re-dispatch never rebuilds them from branch HEAD.
+          git tag --cleanup=verbatim -F RELEASE_NOTES.md -- "$VERSION" "$GITHUB_SHA"
+          git push origin "refs/tags/${VERSION}"
+      - name: Dispatch publisher and retire the draft
+        if: >
+          steps.prep.outputs.notes == 'nonempty' &&
+          steps.tag.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          set -euo pipefail
+          retagged=${{ steps.tag.outputs.retagged }}
+          if [ "$retagged" = yes ]; then
+            echo "Baseline moved: ${VERSION} existed already; nothing new to release."
+              >> "$GITHUB_STEP_SUMMARY"
+          else
+            # Catch any unexpected mismatch before dispatching on a blind spot.
+            git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null || {
+              echo "::error::tag ${VERSION} was not created" >&2
+              exit 1
+            }
+          fi
+          # Handoff: a tag pushed with GITHUB_TOKEN does not fire `push:
+          # tags` workflows, so the publisher is invoked explicitly for the
+          # tag that was just gated.
+          gh workflow run release.yml --ref master -f "tag=${VERSION}"
+          # custom: the 'unreleased' draft is a preview for manual cuts; once
+          # the release exists, retire it so a later empty run does not leave a
+          # stale draft repeating the released notes.
+          gh release view unreleased --json isDraft --jq .isDraft | grep -q true \
+            && gh release delete unreleased --yes || true

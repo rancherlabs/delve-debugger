@@ -36,6 +36,14 @@ There is no generated code (N/A).
 
 Commit messages follow the Conventional Commits format (`build:`, `chore:`, `feat:`, `fix:`, `test:`, …), matching the commit history and the commitlint configuration. Pull request titles become release notes entries, so write them for users to read.
 
+## Release process
+
+Releases are automated. Merging a conventional-commit pull request to `master` makes the change eligible; a scheduled workflow (monthly) or a maintainer-dispatched one tags the tested head and ships the image - no manual release steps. Manual cuts are still possible by publishing the `unreleased` draft interactively (see AGENTS.md), with the caveat that path skips the automated test gates.
+
+An urgent release before the next scheduled run: dispatch `auto-release.yml` (`gh workflow run auto-release`), which applies the same gates - required checks green on the candidate commit - before tagging.
+
+If delivering a tag failed midway, retry with `gh workflow run release.yml -f tag <tag>`; delivery resumes from the annotated tag's stored notes without rebuilding from the branch head.
+
 ## Pull request process
 
 1. Open a pull request against `master` from a feature branch; use the pull request template.
