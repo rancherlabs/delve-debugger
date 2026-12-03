@@ -7,8 +7,17 @@ on:
   # publishing creates the tag, so listen on the release event too.
   release:
     types: [published]
+  # custom: invoked by auto-release.yml for gated tags (a GITHUB_TOKEN tag
+  # push does not fire the triggers above), and for retrying an interrupted
+  # delivery of an existing tag.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to deliver (X.Y.Z-N)'
+        required: true
 concurrency:
-  group: image-${{ github.ref_name }}
+  # Spelled by event input so dispatched runs serialize per tag like push ones.
+  group: image-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -17,8 +26,22 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Validate the tag
+        id: tag
+        env:
+          RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          # The scheduled/tag-triggered paths only accept the repo's version
+          # scheme; the dispatch input is user data and is checked the same
+          # way. Everything downstream builds from refs/tags/<tag>, never
+          # from branch HEAD.
+          echo "${RAW_TAG}" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' \
+            || { echo "::error::not a release tag: ${RAW_TAG}" >&2; exit 1; }
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.tag.outputs.tag }}  # exact tag ref, not the branch
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
@@ -29,6 +52,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the release when absent
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # The draft-publish path arrives with the release already created.
+          # A gated tag arrives without one: publish it from the annotated
+          # tag's stored notes, so delivery resumes without recomputing them.
+          tag="${{ steps.tag.outputs.tag }}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --verify-tag --title "$tag" --notes-from-tag
+          fi
       - name: Build and Push Docker Image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -36,5 +71,5 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}:${{ steps.tag.outputs.tag }}
             ghcr.io/${{ github.repository }}:latest
