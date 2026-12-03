@@ -19,9 +19,9 @@ body = """
 
 [git]
 conventional_commits = true
-# custom: tags here are Delve-tied and mostly unprefixed (e.g. 1.27.0-0);
-# git-cliff's default tag_pattern only sees v-prefixed tags.
-tag_pattern = "v?[0-9]+"
+# The default tag_pattern only matches v-prefixed tags, so unprefixed
+# tags are invisible and the notes span too far back; this accepts both.
+tag_pattern = "v?[0-9]+"  # custom: adjust when tags prefix differently
 # Merge-commit repos carry unlinted branch messages; the parsers decide what
 # shows up, not this filter.
 filter_unconventional = false
