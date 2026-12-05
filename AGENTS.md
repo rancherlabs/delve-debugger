@@ -36,7 +36,7 @@ make test-e2e-k3d      # k3s-in-k3d e2e test (needs local Docker + k3d)
 make test-e2e          # both
 ```
 
-Each run builds the image and a test target first. Tests are hermetic apart from the container runtime; expect a couple of minutes (the k3d run imports a cluster image). Run the battery after changing Dockerfile, entrypoint, or test scripts. Same battery runs in CI (`.github/workflows/e2e.yml`).
+Each run builds the image and a test target first. Tests are hermetic apart from the container runtime; expect ~3 minutes total (the k3d run imports a cluster image). Run the minimal testsuite (`make test-e2e`) after changing `package/Dockerfile` (including Go, Delve, or SLE dependency bumps), `package/entrypoint.sh`, or test scripts. Same battery runs in CI (`.github/workflows/e2e.yml`).
 
 ## Releases
 
