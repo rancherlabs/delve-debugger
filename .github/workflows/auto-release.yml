@@ -30,6 +30,7 @@ jobs:
         with:
           fetch-depth: 0  # git-cliff walks the full history
           fetch-tags: true
+          persist-credentials: false
       - name: Install git-cliff
         run: |
           set -euo pipefail
@@ -97,8 +98,7 @@ jobs:
             fi
           done
           [ "$ok" = 1 ] || exit 1
-          echo "Required checks green at ${GITHUB_SHA Sha:0:7}." \
-            | sed "s/\${GITHUB_SHA Sha:0:7}/${GITHUB_SHA:0:7}/" >> "$GITHUB_STEP_SUMMARY"
+          echo "Required checks green at ${GITHUB_SHA:0:7}." >> "$GITHUB_STEP_SUMMARY"
       - name: Recheck baseline and tag
         id: tag
         if: steps.prep.outputs.notes == 'nonempty'
@@ -123,7 +123,10 @@ jobs:
           # place, notes are durable even if delivery is interrupted, so a
           # re-dispatch never rebuilds them from branch HEAD.
           git tag --cleanup=verbatim -F RELEASE_NOTES.md -- "$VERSION" "$GITHUB_SHA"
-          git push origin "refs/tags/${VERSION}"
+          # custom: actions/checkout sets persist-credentials: false, so pass
+          # GH_TOKEN explicitly over HTTPS for pushing the annotated tag.
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            push origin "refs/tags/${VERSION}"
       - name: Dispatch publisher and retire the draft
         if: >
           steps.prep.outputs.notes == 'nonempty' &&
@@ -131,11 +134,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.prep.outputs.version }}
+          RETAGGED: ${{ steps.tag.outputs.retagged }}
         run: |
           set -euo pipefail
-          retagged=${{ steps.tag.outputs.retagged }}
-          if [ "$retagged" = yes ]; then
-            echo "Baseline moved: ${VERSION} existed already; nothing new to release."
+          if [ "$RETAGGED" = yes ]; then
+            echo "Baseline moved: ${VERSION} existed already; nothing new to release." \
               >> "$GITHUB_STEP_SUMMARY"
           else
             # Catch any unexpected mismatch before dispatching on a blind spot.
