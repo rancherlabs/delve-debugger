@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # git-cliff walks the full history
+          persist-credentials: false
       # No third-party uses: — org action-allowlist policies startup-fail
       # third-party actions before the job even starts; install from the
       # first-party release instead. The tarball is verified against the
